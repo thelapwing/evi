@@ -10,18 +10,13 @@ import (
 
 var initCmd = &cobra.Command{
 	Use:   "init",
-	Short: "Initialize a workspace with evidence.yaml and README",
+	Short: "Create an evidence.yaml template in the workspace",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		svc := evidock.NewWorkspaceService()
-		if err := svc.Init(workspaceDir); err != nil {
+		if err := evidock.NewWorkspaceService().Init(workspaceDir); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintf(cmd.OutOrStdout(),
-			"Workspace initialized: %s\nCreated or preserved: %s, %s\n",
-			filepath.Clean(workspaceDir),
-			filepath.Join(workspaceDir, "evidence.yaml"),
-			filepath.Join(workspaceDir, "README.md"))
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Created %s\n", filepath.Join(workspaceDir, "evidence.yaml"))
 		return err
 	},
 }

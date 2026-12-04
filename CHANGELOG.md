@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `evi init` now only creates an `evidence.yaml` template and fails if it
+  already exists, like `go mod init`.
+
 ### Removed
 
+- The `evi tidy` command, the generated workspace README, and the `skills/`
+  agent guides.
+- Multiple evidence registries via `evi.yaml` and lock schema 3; evidence is
+  declared only in `evidence.yaml`.
 - Optional line ranges in evidence declarations; each entry now covers a whole
   file and the lock records one SHA-256 hash per source file.
 

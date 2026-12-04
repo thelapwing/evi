@@ -17,7 +17,6 @@ import (
 )
 
 type Evidence struct {
-	Registry    string `yaml:"registry,omitempty" json:"Registry,omitempty"`
 	ID          string `yaml:"id"`
 	Product     string `yaml:"product"`
 	Requirement string `yaml:"requirement"`
@@ -34,59 +33,7 @@ type EvidenceLock struct {
 	LockedAt       string       `yaml:"locked_at"`
 	EvidenceSHA256 string       `yaml:"evidence_sha256"`
 	Declarations   []Evidence   `yaml:"declarations,omitempty"`
-	Registries     []string     `yaml:"registries,omitempty"`
 	Files          []LockedFile `yaml:"files"`
-}
-
-type evidenceKey struct {
-	registry string
-	id       string
-}
-
-func (e Evidence) key() evidenceKey {
-	return evidenceKey{e.Registry, e.ID}
-}
-
-func (e Evidence) label() string {
-	if e.Registry != "" {
-		return e.Registry + "#" + e.ID
-	}
-	return e.ID
-}
-
-func evidenceRegistries(root string) ([]string, bool, error) {
-	indexPath := filepath.Join(root, "evi.yaml")
-	if _, err := os.Stat(indexPath); os.IsNotExist(err) {
-		return []string{"evidence.yaml"}, false, nil
-	} else if err != nil {
-		return nil, false, fmt.Errorf("stat workspace index: %w", err)
-	}
-	var index struct {
-		EvidenceFiles []string `yaml:"evidence_files"`
-	}
-	if err := decodeYAML(indexPath, &index); err != nil {
-		return nil, true, err
-	}
-	if len(index.EvidenceFiles) == 0 {
-		return nil, true, fmt.Errorf("evi.yaml: evidence_files must be a non-empty list")
-	}
-	seen := make(map[string]bool)
-	for i, path := range index.EvidenceFiles {
-		clean := filepath.Clean(path)
-		if strings.TrimSpace(path) == "" || filepath.IsAbs(path) ||
-			filepath.VolumeName(path) != "" || clean == "." || clean == ".." ||
-			strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			return nil, true, fmt.Errorf("evi.yaml: registry %q must be a file path within the workspace", path)
-		}
-		clean = filepath.ToSlash(clean)
-		if seen[clean] {
-			return nil, true, fmt.Errorf("evi.yaml: duplicate registry %q", clean)
-		}
-		seen[clean] = true
-		index.EvidenceFiles[i] = clean
-	}
-	sort.Strings(index.EvidenceFiles)
-	return index.EvidenceFiles, true, nil
 }
 
 func decodeYAML(path string, target interface{}) error {
@@ -123,42 +70,18 @@ func collectEvidence(root string) ([]Evidence, EvidenceLock, error) {
 		SchemaVersion: 2,
 		Files:         []LockedFile{},
 	}
-	registries, indexed, err := evidenceRegistries(root)
-	if err != nil {
+	var declaration struct {
+		Evidence *[]Evidence `yaml:"evidence"`
+	}
+	if err := decodeYAML(filepath.Join(root, "evidence.yaml"), &declaration); err != nil {
 		return nil, lock, err
 	}
-	if indexed {
-		lock.SchemaVersion = 3
-		lock.Registries = registries
+	if declaration.Evidence == nil {
+		return nil, lock, fmt.Errorf("evidence.yaml: evidence must be a list (use evidence: [] for an empty registry)")
 	}
-	entries := []Evidence{}
-	for _, registry := range registries {
-		var declaration struct {
-			Evidence *[]Evidence `yaml:"evidence"`
-		}
-		if err := decodeYAML(filepath.Join(root, registry), &declaration); err != nil {
-			return nil, lock, err
-		}
-		if declaration.Evidence == nil {
-			return nil, lock, fmt.Errorf("%s: evidence must be a list (use evidence: [] for an empty registry)", registry)
-		}
-		for _, entry := range *declaration.Evidence {
-			if entry.Registry != "" {
-				return nil, lock, fmt.Errorf("%s: evidence %q: registry is assigned by evi, not by declarations", registry, entry.ID)
-			}
-			if indexed {
-				entry.Registry = registry
-			}
-			entries = append(entries, entry)
-		}
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].Registry != entries[j].Registry {
-			return entries[i].Registry < entries[j].Registry
-		}
-		return entries[i].ID < entries[j].ID
-	})
-	ids := make(map[evidenceKey]bool)
+	entries := append([]Evidence{}, *declaration.Evidence...)
+	sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
+	ids := make(map[string]bool)
 	files := make(map[string][]byte)
 	lockPath := filepath.Join(root, "evidence.lock.yaml")
 	lockInfo, err := os.Stat(lockPath)
@@ -168,42 +91,42 @@ func collectEvidence(root string) ([]Evidence, EvidenceLock, error) {
 	for _, entry := range entries {
 		if strings.TrimSpace(entry.ID) == "" || strings.TrimSpace(entry.Product) == "" ||
 			strings.TrimSpace(entry.Requirement) == "" || strings.TrimSpace(entry.Path) == "" {
-			return nil, lock, fmt.Errorf("evidence %q: id, product, requirement and path must be non-empty", entry.label())
+			return nil, lock, fmt.Errorf("evidence %q: id, product, requirement and path must be non-empty", entry.ID)
 		}
-		if ids[entry.key()] {
-			return nil, lock, fmt.Errorf("duplicate evidence id %q", entry.label())
+		if ids[entry.ID] {
+			return nil, lock, fmt.Errorf("duplicate evidence id %q", entry.ID)
 		}
-		ids[entry.key()] = true
+		ids[entry.ID] = true
 		if filepath.IsAbs(entry.Path) || filepath.VolumeName(entry.Path) != "" {
-			return nil, lock, fmt.Errorf("evidence %s: path must be workspace-relative", entry.label())
+			return nil, lock, fmt.Errorf("evidence %s: path must be workspace-relative", entry.ID)
 		}
 		path := filepath.Join(root, entry.Path)
 		absolute, err := filepath.Abs(path)
 		if err != nil {
-			return nil, lock, fmt.Errorf("evidence %s: resolve path: %w", entry.label(), err)
+			return nil, lock, fmt.Errorf("evidence %s: resolve path: %w", entry.ID, err)
 		}
 		absoluteLock, err := filepath.Abs(lockPath)
 		if err != nil {
 			return nil, lock, fmt.Errorf("resolve lock path: %w", err)
 		}
 		if absolute == absoluteLock {
-			return nil, lock, fmt.Errorf("evidence %s: cannot reference the generated lock file", entry.label())
+			return nil, lock, fmt.Errorf("evidence %s: cannot reference the generated lock file", entry.ID)
 		}
 		info, err := os.Stat(path)
 		if err != nil {
-			return nil, lock, fmt.Errorf("evidence %s: stat %s: %w", entry.label(), entry.Path, err)
+			return nil, lock, fmt.Errorf("evidence %s: stat %s: %w", entry.ID, entry.Path, err)
 		}
 		if !info.Mode().IsRegular() {
-			return nil, lock, fmt.Errorf("evidence %s: %s is not a regular file", entry.label(), entry.Path)
+			return nil, lock, fmt.Errorf("evidence %s: %s is not a regular file", entry.ID, entry.Path)
 		}
 		if lockInfo != nil && os.SameFile(info, lockInfo) {
-			return nil, lock, fmt.Errorf("evidence %s: cannot reference the generated lock file", entry.label())
+			return nil, lock, fmt.Errorf("evidence %s: cannot reference the generated lock file", entry.ID)
 		}
 		content, ok := files[entry.Path]
 		if !ok {
 			content, err = os.ReadFile(path)
 			if err != nil {
-				return nil, lock, fmt.Errorf("evidence %s: read %s: %w", entry.label(), entry.Path, err)
+				return nil, lock, fmt.Errorf("evidence %s: read %s: %w", entry.ID, entry.Path, err)
 			}
 			files[entry.Path] = content
 		}
@@ -271,7 +194,7 @@ func (s *WorkspaceService) Verify(root string) (*EvidenceLock, error) {
 	if err := decodeYAML(filepath.Join(root, "evidence.lock.yaml"), &stored); err != nil {
 		return nil, err
 	}
-	if stored.SchemaVersion != 1 && stored.SchemaVersion != 2 && stored.SchemaVersion != 3 {
+	if stored.SchemaVersion != 1 && stored.SchemaVersion != 2 {
 		return nil, fmt.Errorf("unsupported lock schema_version %d", stored.SchemaVersion)
 	}
 	if _, err := time.Parse(time.RFC3339Nano, stored.LockedAt); err != nil {
@@ -291,9 +214,6 @@ func (s *WorkspaceService) Verify(root string) (*EvidenceLock, error) {
 		return nil, err
 	}
 	var changes strings.Builder
-	if !reflect.DeepEqual(stored.Registries, current.Registries) {
-		fmt.Fprintf(&changes, "\nworkspace registry selection changed: locked %v; current %v; review evi.yaml and explicitly run evi lock after accepting changes", stored.Registries, current.Registries)
-	}
 	if stored.EvidenceSHA256 != current.EvidenceSHA256 {
 		if stored.SchemaVersion == 1 {
 			return nil, fmt.Errorf("evidence declarations changed since lock; schema 1 has no declaration details. Review evidence.yaml changes, then explicitly run evi lock to upgrade to schema 2")
@@ -315,23 +235,23 @@ func (s *WorkspaceService) Verify(root string) (*EvidenceLock, error) {
 }
 
 func declarationChanges(stored, current []Evidence) string {
-	old := make(map[evidenceKey]Evidence, len(stored))
+	old := make(map[string]Evidence, len(stored))
 	for _, entry := range stored {
-		old[entry.key()] = entry
+		old[entry.ID] = entry
 	}
 	var details strings.Builder
 	for _, entry := range current {
-		previous, exists := old[entry.key()]
+		previous, exists := old[entry.ID]
 		if !exists {
-			fmt.Fprintf(&details, "\n- %s [evidence: %s]: declaration added", entry.Path, entry.label())
+			fmt.Fprintf(&details, "\n- %s [evidence: %s]: declaration added", entry.Path, entry.ID)
 		} else if !reflect.DeepEqual(previous, entry) {
-			fmt.Fprintf(&details, "\n- %s [evidence: %s]: declaration changed (previous path: %s; check labels and path)", entry.Path, entry.label(), previous.Path)
+			fmt.Fprintf(&details, "\n- %s [evidence: %s]: declaration changed (previous path: %s; check labels and path)", entry.Path, entry.ID, previous.Path)
 		}
-		delete(old, entry.key())
+		delete(old, entry.ID)
 	}
 	for _, entry := range stored {
-		if _, exists := old[entry.key()]; exists {
-			fmt.Fprintf(&details, "\n- %s [evidence: %s]: declaration removed", entry.Path, entry.label())
+		if _, exists := old[entry.ID]; exists {
+			fmt.Fprintf(&details, "\n- %s [evidence: %s]: declaration removed", entry.Path, entry.ID)
 		}
 	}
 	return details.String()
@@ -350,7 +270,7 @@ func evidenceChanges(entries []Evidence, stored, current EvidenceLock) string {
 	var details strings.Builder
 	for _, entry := range entries {
 		if changedFiles[entry.Path] {
-			fmt.Fprintf(&details, "\n- %s [evidence: %s]: file SHA-256 changed", entry.Path, entry.label())
+			fmt.Fprintf(&details, "\n- %s [evidence: %s]: file SHA-256 changed", entry.Path, entry.ID)
 		}
 	}
 	if details.Len() == 0 {

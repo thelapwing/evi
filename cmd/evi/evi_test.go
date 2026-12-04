@@ -52,7 +52,7 @@ func TestEvidenceCommands(t *testing.T) {
 	if out.Len() != 0 {
 		t.Fatalf("command must return errors without duplicate error/usage output: %s", out.String())
 	}
-	for _, command := range []string{"init", "lock", "verify", "validate", "tidy"} {
+	for _, command := range []string{"init", "lock", "verify", "validate"} {
 		rootCmd.SetArgs([]string{"--workspace", root, command, "unexpected"})
 		if err := rootCmd.Execute(); err == nil {
 			t.Fatalf("%s must reject positional arguments", command)
@@ -83,7 +83,7 @@ func TestRootHelp(t *testing.T) {
 	}
 }
 
-func TestInitCreatesEvidenceAndREADME(t *testing.T) {
+func TestInitCreatesEvidenceTemplate(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "workspace")
 	out := new(bytes.Buffer)
 	rootCmd.SetOut(out)
@@ -98,17 +98,19 @@ func TestInitCreatesEvidenceAndREADME(t *testing.T) {
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"evidence.yaml", "README.md"} {
-		if !strings.Contains(out.String(), filepath.Join(root, name)) {
-			t.Fatalf("init must announce %s: %s", name, out.String())
-		}
+	if !strings.Contains(out.String(), filepath.Join(root, "evidence.yaml")) {
+		t.Fatalf("init must announce evidence.yaml: %s", out.String())
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 || entries[0].Name() != "README.md" || entries[1].Name() != "evidence.yaml" {
-		t.Fatalf("init must create only README.md and evidence.yaml, got %v", entries)
+	if len(entries) != 1 || entries[0].Name() != "evidence.yaml" {
+		t.Fatalf("init must create only evidence.yaml, got %v", entries)
+	}
+	rootCmd.SetArgs([]string{"--workspace", root, "init"})
+	if err := rootCmd.Execute(); err == nil {
+		t.Fatal("second init must fail")
 	}
 }
 
@@ -123,19 +125,5 @@ func TestInitHelp(t *testing.T) {
 
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatalf("init --help failed: %v", err)
-	}
-}
-
-func TestTidyHelp(t *testing.T) {
-	defer func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetArgs(nil)
-	}()
-	b := bytes.NewBufferString("")
-	rootCmd.SetOut(b)
-	rootCmd.SetArgs([]string{"tidy", "--help"})
-
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("tidy --help failed: %v", err)
 	}
 }
