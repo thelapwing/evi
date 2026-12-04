@@ -34,7 +34,7 @@ evidence:
 ```
 
 Each entry identifies a source file. IDs must be unique and stable; paths are
-relative to the project root. Use IDs to cite sources in your own analysis
+relative to the workspace. Use IDs to cite sources in your own analysis
 records.
 
 ```sh
