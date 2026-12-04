@@ -8,22 +8,22 @@ still match a reviewed integrity lock. Users choose requirements and sources,
 conduct and review analysis, and decide whether to use AI. EviDock does not
 run AI, assess compliance, or manage analysis progress or results.
 
-## Create a project
+## Getting started
 
-Build EviDock and initialize a separate project directory:
+Build EviDock and create an `evidence.yaml` template, similar to `go mod init`:
 
 ```sh
 go build -o bin/evi ./cmd/evi
 ./bin/evi init --workspace ../my-audit
 ```
 
-`evi init` creates `evidence.yaml` and a project `README.md` if missing. That
-README is for project-specific instructions. The CLI does not create a Git
-repository or prescribe a directory layout.
+`evi init` creates only `evidence.yaml` (and the directory if needed) and fails
+if the file already exists. It does not create a Git repository or prescribe
+a directory layout.
 
 ## Evidence workflow
 
-Register real sources in the project's root `evidence.yaml`:
+Register real sources in the workspace's `evidence.yaml`:
 
 ```yaml
 evidence:
@@ -47,18 +47,6 @@ records.
 baseline; `verify` checks it without changing the lock. Investigate unexpected
 verification failures before updating the baseline. A lock detects changes; it
 does not prove source authenticity, evidence quality, or compliance.
-
-## Agent guides
-
-The optional guides in [`skills/`](./skills/) cover:
-
-- [`onboarding`](./skills/onboarding.md): EviDock, evidence, and CLI commands.
-- [`project-guidance`](./skills/project-guidance.md): project layout and
-  working practices.
-
-They are not loaded automatically or copied into projects; provide a guide to
-your agent when needed. Project organization, analysis methods, and report
-formats are up to you.
 
 ## Tests
 
